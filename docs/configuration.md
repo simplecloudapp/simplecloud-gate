@@ -204,8 +204,8 @@ other Java plugins don't run on Gate.
 These things are different on Gate:
 
 - There is no console to run commands in. Use them in the game.
-- Gate has its own texts for `/server`, failed connections, and commands with
-  wrong or missing arguments. They are always in English.
+- Gate has its own texts for `/server`, kicks, failed connections, and commands
+  with wrong or missing arguments. They are always in English.
 - `/cloud`, `/scproxy`, and `/connection` are case-sensitive.
 - Names of servers can only have the characters that Gate allows. Others are
   logged and not registered.
