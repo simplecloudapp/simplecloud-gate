@@ -28,7 +28,11 @@ SimpleCloud Gate is [Minekube Gate][gate] with SimpleCloud plugins built in.
 - [x] Automatic SimpleCloud server registration
 - [x] Player routing, join targets, and kick fallbacks
 - [x] Configurable commands such as `/lobby`
-- [x] Support for existing Connection plugin v2 configs
+- [x] `/cloud` to manage groups, servers, and players
+- [x] Join states, maintenance, and a whitelist
+- [x] Server list layouts, also per domain, and tab lists
+- [x] Network-wide player count
+- [x] Support for the config folders of the Velocity plugins
 
 ## Installation
 
@@ -42,35 +46,51 @@ export SIMPLECLOUD_NETWORK_SECRET="your-network-secret"
 ./gate_0.74.9_linux_amd64
 ```
 
-Use the filename for your platform. Configuration files are created in
-`simplecloud-connection/` on first startup. By default, joins, `/lobby`, and
-fallbacks use servers whose names start with `lobby`.
+Use the filename for your platform. The first startup creates one folder with
+configuration files for each plugin:
 
-See the [configuration guide][docs-thisproject] for settings and compatibility.
+| Folder | Plugin |
+| --- | --- |
+| `simplecloud-connection/` | Servers, joins, fallbacks, and commands such as `/lobby` |
+| `simplecloud-command/` | `/cloud` |
+| `simplecloud-proxy-essentials/` | Join states, server list, tab list, and `/scproxy` |
+
+By default, joins, `/lobby`, and fallbacks use servers whose names start with
+`lobby`. To use `/cloud` and `/scproxy`, [give yourself the permissions][docs-permissions].
+
+See the [configuration guide][docs-thisproject] for all settings and for
+[moving from Velocity][docs-velocity].
 
 ## Using your own plugins
 
-In your Gate project, add our Connection plugin as a dependency:
+In your Gate project, add our plugins as a dependency:
 
 ```sh
 go get github.com/simplecloudapp/simplecloud-gate@v0.74.9
 ```
 
-Import it in your entry point:
+Import the ones you want in your entry point:
 
 ```go
-import connection "github.com/simplecloudapp/simplecloud-gate/plugins/connection-plugin"
+import (
+	command "github.com/simplecloudapp/simplecloud-gate/plugins/command-plugin"
+	connection "github.com/simplecloudapp/simplecloud-gate/plugins/connection-plugin"
+	proxyessentials "github.com/simplecloudapp/simplecloud-gate/plugins/proxy-essentials-plugin"
+)
 ```
 
-Register it alongside your own `proxy.Plugin` before starting Gate:
+Register them alongside your own `proxy.Plugin` before starting Gate:
 
 ```go
-proxy.Plugins = append(proxy.Plugins, connection.Plugin, myPlugin)
+proxy.Plugins = append(proxy.Plugins, connection.Plugin, command.Plugin, proxyessentials.Plugin, myPlugin)
 gate.Execute()
 ```
 
 Replace `myPlugin` with your plugin, then build with `go build .`. Plugins are
-compiled into the binary. Our configuration stays in `simplecloud-connection/`.
+compiled into the binary. Each of ours also works without the others.
+
+A server can have another name on the proxy than in SimpleCloud. Your plugin gets
+it with `connection.ServerName(gate, serverID)`.
 
 ## Releases
 
@@ -92,7 +112,7 @@ python3 -m unittest discover -s scripts -p '*_test.py'
 ```
 
 Use the Go version declared in `go.mod` or newer. Each SimpleCloud plugin has its
-own folder under `plugins/`, starting with `plugins/connection-plugin`.
+own folder under `plugins/`. What they share is in `plugins/internal`.
 
 ## License
 
@@ -107,6 +127,8 @@ This repository is licensed under the [MIT License][license].
 [issue-bug-report]: https://github.com/simplecloudapp/simplecloud-gate/issues/new?labels=bug
 [issue-feature-request]: https://github.com/simplecloudapp/simplecloud-gate/issues/new?labels=enhancement
 [docs-thisproject]: docs/configuration.md
+[docs-permissions]: docs/configuration.md#permissions
+[docs-velocity]: docs/configuration.md#moving-from-velocity
 [docs-contribute]: https://docs.simplecloud.app/contribute
 [license]: ./LICENSE
 
