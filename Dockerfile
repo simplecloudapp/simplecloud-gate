@@ -32,7 +32,6 @@ WORKDIR /app
 COPY --from=build /workspace/gate /app/gate
 COPY --from=runtime-deps /runtime-libs/libz.so.1 /usr/lib/libz.so.1
 COPY config.yml /app/
-COPY simplecloud-connection /app/simplecloud-connection
 ENV XDG_CACHE_HOME=/var/cache/gate
 VOLUME ["/var/cache/gate"]
 ENTRYPOINT ["/app/gate"]
