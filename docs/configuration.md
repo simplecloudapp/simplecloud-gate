@@ -206,7 +206,7 @@ These things are different on Gate:
 - There is no console to run commands in. Use them in the game.
 - Gate has its own texts for `/server`, failed connections, and commands with
   wrong or missing arguments. They are always in English.
-- Command names are case-sensitive.
+- `/cloud`, `/scproxy`, and `/connection` are case-sensitive.
 - Names of servers can only have the characters that Gate allows. Others are
   logged and not registered.
 - `REGEX` doesn't support possessive quantifiers, `\Q…\E`, and intersections of

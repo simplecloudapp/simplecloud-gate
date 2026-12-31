@@ -40,13 +40,13 @@ Download the binary for your platform from [GitHub Releases][releases].
 On Linux or macOS, make it executable and start it with your network settings:
 
 ```sh
-chmod +x gate_0.74.9_linux_amd64
+chmod +x gate_VERSION_linux_amd64
 export SIMPLECLOUD_NETWORK_ID="your-network-id"
 export SIMPLECLOUD_NETWORK_SECRET="your-network-secret"
-./gate_0.74.9_linux_amd64
+./gate_VERSION_linux_amd64
 ```
 
-Use the filename for your platform. The first startup creates one folder with
+Use the filename of your download. The first startup creates one folder with
 configuration files for each plugin:
 
 | Folder | Plugin |
@@ -66,7 +66,7 @@ See the [configuration guide][docs-thisproject] for all settings and for
 In your Gate project, add our plugins as a dependency:
 
 ```sh
-go get github.com/simplecloudapp/simplecloud-gate@v0.74.9
+go get github.com/simplecloudapp/simplecloud-gate@latest
 ```
 
 Import the ones you want in your entry point:
