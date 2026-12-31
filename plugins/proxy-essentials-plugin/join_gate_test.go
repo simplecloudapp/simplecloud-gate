@@ -108,29 +108,33 @@ func (p fakePing) RemoteAddr() net.Addr     { return p.from }
 func (p fakePing) VirtualHost() net.Addr    { return p.host }
 func (p fakePing) Protocol() proto.Protocol { return p.protocol }
 
-func TestIsStatusPing(t *testing.T) {
-	const oldest, newer = 4, 763
+func TestMayBeFromSimpleCloud(t *testing.T) {
+	// No machine that runs the tests should have the first address, because its own addresses always match.
+	const container, website = "10.254.213.77:50000", "198.51.100.7:50000"
 	for name, test := range map[string]struct {
 		from, host string
 		protocol   proto.Protocol
 		want       bool
 	}{
-		"same machine":            {"127.0.0.1:50000", "play.example.com:25565", newer, true},
-		"SimpleCloud, container":  {"203.0.113.1:50000", "203.0.113.9:25565", oldest, true},
-		"SimpleCloud, no address": {"203.0.113.1:50000", "0.0.0.0:25565", oldest, true},
-		"SimpleCloud, IPv6":       {"203.0.113.1:50000", "2001:db8::1:25565", oldest, true},
-		"player":                  {"203.0.113.1:50000", "play.example.com:25565", newer, false},
-		"player, IP":              {"203.0.113.1:50000", "203.0.113.9:25565", newer, false},
-		"player, 1.7.2":           {"203.0.113.1:50000", "play.example.com:25565", oldest, false},
+		"same machine":              {"127.0.0.1:50000", "play.example.com:25565", 763, true},
+		"container":                 {container, "203.0.113.9:25565", 4, true},
+		"container, any address":    {container, "0.0.0.0:25565", 4, true},
+		"container, IPv6":           {"[fd9a:77c1:e3::1]:50000", "2001:db8::1:25565", 4, true},
+		"IP of the machine":         {"203.0.113.9:50000", "203.0.113.9:25565", 4, true},
+		"website":                   {website, "203.0.113.9:25565", 4, false},
+		"private network":           {container, "203.0.113.9:25565", 763, false},
+		"private network, 1.7.6":    {container, "203.0.113.9:25565", 5, false},
+		"private network, a domain": {container, "play.example.com:25565", 4, false},
+		"without a port":            {container, "203.0.113.9", 4, false},
 	} {
 		ping := fakePing{
 			from: netutil.NewAddr(test.from, "tcp"), host: netutil.NewAddr(test.host, "tcp"), protocol: test.protocol,
 		}
-		if got := isStatusPing(ping); got != test.want {
+		if got := mayBeFromSimpleCloud(ping); got != test.want {
 			t.Errorf("%s: got %v", name, got)
 		}
 	}
-	if isStatusPing(fakePing{from: netutil.NewAddr("203.0.113.1:50000", "tcp"), protocol: oldest}) {
+	if mayBeFromSimpleCloud(fakePing{from: netutil.NewAddr(container, "tcp"), protocol: 4}) {
 		t.Error("without a host: got true")
 	}
 }

@@ -74,7 +74,7 @@ func (a *application) onPing(e *proxy.PingEvent) {
 		// colors of the description by it.
 		answer.Version = ping.Version{Protocol: e.Connection().Protocol() - 1, Name: legacyText(a.text(layout.Version.Name.Text))}
 	}
-	if !isStatusPing(e.Connection()) {
+	if !mayBeFromSimpleCloud(e.Connection()) {
 		a.showPlayers(layout, answer)
 	}
 }
@@ -99,23 +99,36 @@ func (a *application) showPlayers(layout *Layout, answer *ping.ServerPing) {
 	}
 }
 
-// isStatusPing reports whether SimpleCloud could have sent the ping to ask for the players of this proxy. It must not
-// get those of the other proxies too: it would store them as players of this proxy, and the others would count them again.
+// mayBeFromSimpleCloud reports whether SimpleCloud could have sent the ping to ask for the players of this proxy. It must
+// not get those of the other proxies too: it would store them as players of this proxy, and the others would count them
+// again.
 //
-// SimpleCloud pings from the same machine. In a container, the ping comes from another address, so it is recognized by
-// the protocol of Minecraft 1.7.2 and an IP as the host.
-func isStatusPing(connection proxy.Inbound) bool {
+// SimpleCloud's start wrapper pings from the same machine. If the proxy runs in a container, the ping comes from the
+// container network or the IP of the machine. The wrapper always sends the protocol of Minecraft 1.7.2 and an IP as the
+// host, which tells it apart from most other pings from there. Such old clients and some websites send the same.
+func mayBeFromSimpleCloud(connection proxy.Inbound) bool {
 	if isLocal(connection.RemoteAddr()) {
 		return true
 	}
-	host := connection.VirtualHost()
-	if host == nil || connection.Protocol() != version.Minecraft_1_7_2.Protocol {
+	if connection.Protocol() != version.Minecraft_1_7_2.Protocol || connection.VirtualHost() == nil {
 		return false
 	}
 	// Gate writes the host and the port without brackets around an IPv6 address.
-	address := host.String()
-	_, err := netip.ParseAddr(address[:max(0, strings.LastIndexByte(address, ':'))])
-	return err == nil
+	target := connection.VirtualHost().String()
+	portStart := strings.LastIndexByte(target, ':')
+	if portStart < 0 {
+		return false
+	}
+	host, err := netip.ParseAddr(target[:portStart])
+	if err != nil {
+		return false
+	}
+	source, err := netip.ParseAddr(netutil.Host(connection.RemoteAddr()))
+	if err != nil {
+		return false
+	}
+	source = source.Unmap()
+	return source.IsPrivate() || source == host
 }
 
 // isLocal reports whether the address belongs to this machine.
