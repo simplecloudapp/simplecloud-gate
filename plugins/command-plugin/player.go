@@ -325,7 +325,7 @@ func (a *application) sendPlayers(
 ) {
 	texts := messages.Command.Player.Error
 	results := make([]connectResult, len(players))
-	attempt(len(players), func(i int) (err error) {
+	_, _ = attempt(len(players), func(i int) (err error) {
 		results[i], err = a.connect(c, &players[i], target)
 		return err
 	})

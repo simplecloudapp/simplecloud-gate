@@ -65,7 +65,8 @@ type recentList[T any] struct {
 	loading  bool
 }
 
-// get returns a new list, or the last one if the controller is slow or can't be reached.
+// get returns a new list, or the last one if the controller is slow or can't be reached, or if the list is already being
+// loaded.
 func (r *recentList[T]) get() []T {
 	if loaded := r.refresh(); loaded != nil {
 		select {

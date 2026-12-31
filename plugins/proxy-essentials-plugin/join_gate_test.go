@@ -35,17 +35,17 @@ func TestJoinGate(t *testing.T) {
 		// kickJoin and kickSwitch are empty if the player is allowed.
 		kickJoin, kickSwitch string
 	}{
-		"open":                         {player: guest, joinState: "public"},
-		"without the permission":       {player: guest, joinState: "maintenance", kickJoin: "no permission", kickSwitch: "no permission"},
-		"with the permission":          {player: staff, joinState: "maintenance"},
-		"unknown join state":           {player: staff, joinState: "gone", kickJoin: "no join state", kickSwitch: "no join state"},
-		"full":                         {player: guest, joinState: "public", maxPlayers: 27, kickJoin: "full"},
-		"full, with the permission":    {player: vip, joinState: "public", maxPlayers: 27},
-		"full and unknown join state":  {player: vip, joinState: "gone", maxPlayers: 27, kickJoin: "no join state", kickSwitch: "no join state"},
-		"whitelist":                    {player: listed, joinState: "maintenance", maxPlayers: 27},
-		"whitelist, unknown state":     {player: listed, joinState: "gone"},
-		"servers aren't loaded yet":    {player: guest, joinState: "public", notLoaded: true, kickSwitch: "no join state"},
-		"whitelist, before the loaded": {player: listed, joinState: "public", notLoaded: true},
+		"open":                                 {player: guest, joinState: "public"},
+		"without the permission":               {player: guest, joinState: "maintenance", kickJoin: "no permission", kickSwitch: "no permission"},
+		"with the permission":                  {player: staff, joinState: "maintenance"},
+		"unknown join state":                   {player: staff, joinState: "gone", kickJoin: "no join state", kickSwitch: "no join state"},
+		"full":                                 {player: guest, joinState: "public", maxPlayers: 27, kickJoin: "full"},
+		"full, with the permission":            {player: vip, joinState: "public", maxPlayers: 27},
+		"full and unknown join state":          {player: vip, joinState: "gone", maxPlayers: 27, kickJoin: "no join state", kickSwitch: "no join state"},
+		"whitelist":                            {player: listed, joinState: "maintenance", maxPlayers: 27},
+		"whitelist, unknown state":             {player: listed, joinState: "gone"},
+		"servers aren't loaded yet":            {player: guest, joinState: "public", notLoaded: true, kickSwitch: "no join state"},
+		"whitelist, servers aren't loaded yet": {player: listed, joinState: "public", notLoaded: true},
 	} {
 		// Without a text, players must still be kept out.
 		for _, texts := range []KickMessages{texts, {}} {
@@ -58,7 +58,7 @@ func TestJoinGate(t *testing.T) {
 				{Name: "maintenance", Permission: JoinStatePermission{Join: "join", Full: "join"}},
 			}
 			app.joinStates.own.Store(&test.joinState)
-			app.network.groups["g1"].maxPlayers = max(test.maxPlayers, 0)
+			app.network.groups["g1"].maxPlayers = test.maxPlayers
 			app.network.groups["g2"].properties = map[string]any{joinStateProperty: test.joinState}
 			app.network.loaded = !test.notLoaded
 

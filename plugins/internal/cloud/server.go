@@ -175,7 +175,7 @@ func Properties(properties map[string]*any) map[string]any {
 // ServerEvent says that a server changed. A server that is gone has the state StateStopped.
 type ServerEvent struct {
 	Server Server
-	// OldState is the state before the event, or "" if the state didn't change.
+	// OldState is the state before the event, or "" if the event doesn't have it.
 	OldState string
 }
 
