@@ -131,7 +131,7 @@ func flatten(c component.Component) []string {
 				runs = append(runs, run{content, describeStyle(style)})
 			}
 		}
-		for _, child := range childrenOf(c) {
+		for _, child := range Children(c) {
 			visit(child, style)
 		}
 	}

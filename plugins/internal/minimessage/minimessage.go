@@ -211,16 +211,20 @@ func (n *node) component() component.Component {
 		result = n.tag.component
 	}
 	if len(n.children) > 0 {
-		children := append([]component.Component(nil), childrenOf(result)...)
+		children := append([]component.Component(nil), Children(result)...)
 		for _, child := range n.children {
 			children = append(children, child.component())
 		}
-		result = withChildren(result, children)
+		result = WithChildren(result, children)
 	}
-	if n.tag != nil && n.tag.kind == colorChangingTag {
+	switch {
+	case n.tag != nil && n.tag.kind == colorChangingTag:
 		return newColorChanger(n.tag.colors, n.length()).apply(result, 0)
+	case n.tag != nil && n.tag.kind == modifyingTag:
+		return modified(result, n.tag.modify)
+	default:
+		return result
 	}
-	return result
 }
 
 // length counts the characters that a color-changing tag spreads its colors over.

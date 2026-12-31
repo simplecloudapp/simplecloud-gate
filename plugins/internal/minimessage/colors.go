@@ -86,11 +86,11 @@ func newColorChanger(colors colorSource, length int) *colorChanger {
 
 func (c *colorChanger) apply(current component.Component, depth int) component.Component {
 	result := c.colored(current, depth)
-	children := append([]component.Component(nil), childrenOf(result)...)
-	for _, child := range childrenOf(current) {
+	children := append([]component.Component(nil), Children(result)...)
+	for _, child := range Children(current) {
 		children = append(children, c.apply(child, depth+1))
 	}
-	return withChildren(result, children)
+	return WithChildren(result, children)
 }
 
 // colored returns the component without its children.
@@ -106,12 +106,12 @@ func (c *colorChanger) colored(current component.Component, depth int) component
 		if isText {
 			c.index += length(text.Content)
 		}
-		return withChildren(current, nil)
+		return WithChildren(current, nil)
 	}
 	c.coloredDepth = -1
 	switch {
 	case !isText:
-		single := withChildren(current, nil)
+		single := WithChildren(current, nil)
 		single.Style().Color = c.next()
 		return single
 	case text.Content == "":

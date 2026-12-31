@@ -6,16 +6,16 @@ import (
 	"go.minekube.com/common/minecraft/component"
 )
 
-// childrenOf returns what is appended to the component. For a translation, Children returns its arguments instead.
-func childrenOf(c component.Component) []component.Component {
+// Children returns what is appended to the component. For a translation, Children returns its arguments instead.
+func Children(c component.Component) []component.Component {
 	if _, ok := c.(*component.Translation); ok {
 		return nil
 	}
 	return c.Children()
 }
 
-// withChildren returns a copy of the component with the given children.
-func withChildren(c component.Component, children []component.Component) component.Component {
+// WithChildren returns a copy of the component with the given children.
+func WithChildren(c component.Component, children []component.Component) component.Component {
 	if _, ok := c.(*component.Translation); ok {
 		if len(children) == 0 {
 			return clone(c)
@@ -25,6 +25,16 @@ func withChildren(c component.Component, children []component.Component) compone
 	c = clone(c)
 	c.SetChildren(children)
 	return c
+}
+
+// modified applies modify to the component and everything inside of it.
+func modified(c component.Component, modify func(component.Component) component.Component) component.Component {
+	result := modify(WithChildren(c, nil))
+	children := append([]component.Component(nil), Children(result)...)
+	for _, child := range Children(c) {
+		children = append(children, modified(child, modify))
+	}
+	return WithChildren(result, children)
 }
 
 func clone(c component.Component) component.Component {
@@ -39,7 +49,7 @@ func componentLength(c component.Component) int {
 	if text, ok := c.(*component.Text); ok {
 		count = length(text.Content)
 	}
-	for _, child := range childrenOf(c) {
+	for _, child := range Children(c) {
 		count += componentLength(child)
 	}
 	return count

@@ -17,6 +17,7 @@ const (
 	parsedTag
 	resetTag
 	colorChangingTag
+	modifyingTag
 )
 
 // Tag is what a resolver puts in the place of a tag.
@@ -25,6 +26,7 @@ type Tag struct {
 	component component.Component
 	text      string
 	colors    colorSource
+	modify    func(component.Component) component.Component
 }
 
 // Inserting is a tag that puts what is inside of it behind the component, with the component's style.
@@ -40,6 +42,16 @@ func SelfClosing(c component.Component) Tag {
 // Styling is a tag that changes the style of what is inside of it.
 func Styling(style component.Style) Tag {
 	return Inserting(&component.Text{S: style})
+}
+
+// Modifying is a tag that changes everything inside of it. Modify gets each component without its children.
+func Modifying(modify func(component.Component) component.Component) Tag {
+	return Tag{kind: modifyingTag, modify: modify}
+}
+
+// Preprocessed is a tag that is replaced with the text before the message is parsed, so the text may contain tags.
+func Preprocessed(text string) Tag {
+	return Tag{kind: parsedTag, text: text}
 }
 
 // Arguments are the values behind a tag's name.
@@ -79,7 +91,7 @@ func Func(name string, resolve func(arguments *Arguments, ctx *Context) (Tag, er
 
 // Parsed replaces the tag with the value before the text is parsed, so the value may contain tags.
 func Parsed(name, value string) Resolver {
-	return fixed(name, Tag{kind: parsedTag, text: value})
+	return fixed(name, Preprocessed(value))
 }
 
 // Unparsed replaces the tag with exactly the value.
