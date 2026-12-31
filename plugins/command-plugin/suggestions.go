@@ -6,8 +6,6 @@ import (
 	"go.minekube.com/gate/pkg/command"
 )
 
-// Without an answer of the controller there are no suggestions.
-
 func (a *application) groupArgument() brigodier.ArgumentNodeBuilder {
 	return commands.GroupArgument(a.cloud)
 }
@@ -18,10 +16,9 @@ func (a *application) idArgument() brigodier.ArgumentNodeBuilder {
 
 func (a *application) playerArgument() brigodier.ArgumentNodeBuilder {
 	return brigodier.Argument("player", brigodier.SingleWord).
-		Suggests(commands.Suggest(func(c *command.Context) []string {
-			players, _, _ := a.cloud.Players.Online(c, "")
+		Suggests(commands.Suggest(func(*command.Context) []string {
 			var names []string
-			for _, player := range players {
+			for _, player := range a.cloud.RecentPlayers() {
 				names = append(names, player.GetName())
 			}
 			return names
@@ -30,10 +27,9 @@ func (a *application) playerArgument() brigodier.ArgumentNodeBuilder {
 
 func (a *application) sourceArgument() brigodier.ArgumentNodeBuilder {
 	return brigodier.Argument("source", brigodier.SingleWord).
-		Suggests(commands.Suggest(func(c *command.Context) []string {
-			servers, _ := a.cloud.ListRunningServers(c, "")
+		Suggests(commands.Suggest(func(*command.Context) []string {
 			var names []string
-			for _, server := range servers {
+			for _, server := range a.cloud.RecentServers() {
 				if name := server.Name(); name != "" {
 					names = append(names, name)
 				}

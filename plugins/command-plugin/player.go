@@ -30,25 +30,32 @@ type target struct {
 
 // target returns the target of the command. It returns nil and tells the sender if there is none.
 func (a *application) target(c *command.Context, messages *MessageConfig) (*target, error) {
-	name := c.String("target")
-	var found *target
-	var err error
+	name, find := c.String("target"), a.findPersistentServerTarget
 	if strings.EqualFold(c.String("targetType"), commands.TargetTypeGroup) {
-		var group *cloudapi.Group
-		if group, err = a.cloud.FindGroup(c, name); err == nil {
-			found = &target{name: group.GetName()}
-		}
-	} else {
-		var server *cloudapi.PersistentServer
-		if server, err = a.cloud.FindPersistentServer(c, name); err == nil {
-			found = &target{name: server.GetName(), persistentServerID: server.GetPersistentServerId()}
-		}
+		find = a.findGroupTarget
 	}
+	found, err := find(c, name)
 	if cloud.IsNotFound(err) {
 		messages.Send(c, messages.Command.Player.Error.TargetNotFound, message.Tag("target", name))
 		return nil, nil
 	}
 	return found, err
+}
+
+func (a *application) findGroupTarget(ctx context.Context, name string) (*target, error) {
+	group, err := a.cloud.FindGroup(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return &target{name: group.GetName()}, nil
+}
+
+func (a *application) findPersistentServerTarget(ctx context.Context, name string) (*target, error) {
+	server, err := a.cloud.FindPersistentServer(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	return &target{name: server.GetName(), persistentServerID: server.GetPersistentServerId()}, nil
 }
 
 // checkTargetType tells the sender if the target type of the command is wrong.

@@ -165,7 +165,7 @@ func (n *network) change(change func()) {
 
 func (n *network) onServerEvent(event cloud.ServerEvent) {
 	n.change(func() {
-		if event.Gone || event.Server.State == cloud.StateStopped {
+		if event.Server.State == cloud.StateStopped {
 			delete(n.servers, event.Server.ID)
 		} else {
 			n.servers[event.Server.ID] = event.Server

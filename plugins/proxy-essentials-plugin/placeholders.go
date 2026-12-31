@@ -1,6 +1,7 @@
 package proxyessentials
 
 import (
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -63,13 +64,13 @@ func (a *application) placeholders(server string, ping time.Duration) []minimess
 }
 
 func (f FormatConfig) pingColor(ping int64) string {
-	color, reached := "<dark_red>", int64(-1)
+	best := PingColor{Ping: math.MinInt, Color: "<dark_red>"}
 	for _, entry := range f.PingColors {
-		if start := int64(entry.Ping); start <= ping && start > reached {
-			color, reached = entry.Color, start
+		if int64(entry.Ping) <= ping && entry.Ping > best.Ping {
+			best = entry
 		}
 	}
-	return color
+	return best.Color
 }
 
 // timeTag shows the current time. Its argument is a pattern that is used instead of the default one.

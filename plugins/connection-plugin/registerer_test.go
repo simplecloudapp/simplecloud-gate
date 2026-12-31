@@ -48,7 +48,13 @@ func TestServerEvents(t *testing.T) {
 		"proxy":          {events: []cloud.ServerEvent{changed(proxy, "STARTING")}},
 		"without a port": {events: []cloud.ServerEvent{changed(withoutPort, "STARTING")}},
 		"standalone":     {events: []cloud.ServerEvent{changed(standalone, "STARTING")}},
-		"gone":           {events: []cloud.ServerEvent{available, {Server: lobby(cloud.StateStopped), Gone: true}}},
+		"gone":           {events: []cloud.ServerEvent{available, changed(lobby(cloud.StateStopped), "")}},
+		"stopped": {
+			events: []cloud.ServerEvent{
+				available, changed(lobby(cloud.StateStopping), cloud.StateAvailable),
+				changed(lobby(cloud.StateStopped), cloud.StateStopping),
+			},
+		},
 		"new name while it runs": {
 			events: []cloud.ServerEvent{available, changed(renamed, "")}, names: []string{"castle"},
 		},
@@ -92,5 +98,27 @@ func TestIgnoredGroups(t *testing.T) {
 	registerer.applyConfig()
 	if len(registry.addresses) != 0 {
 		t.Errorf("an ignored group is still registered: %v", registry.addresses)
+	}
+}
+
+func TestLoadedServersReplaceTheOthers(t *testing.T) {
+	registerer, registry := newTestRegisterer(RegistrationConfig{ServerNamePattern: "<id>"})
+	server := func(id, ip string) cloud.Server {
+		server := lobby(cloud.StateAvailable)
+		server.ID, server.IP = id, ip
+		return server
+	}
+	for _, id := range []string{"kept", "missed", "changed"} {
+		registerer.register(server(id, "old"))
+	}
+	// These changed while the servers were loaded, so the loaded servers are older.
+	changed := map[string]bool{"changed": true, "started": true, "stopped": true}
+	registerer.register(server("started", "event"))
+	registerer.replace([]cloud.Server{
+		server("kept", "loaded"), server("new", "loaded"), server("changed", "loaded"), server("stopped", "loaded"),
+	}, changed)
+	want := map[string]string{"kept": "loaded", "new": "loaded", "changed": "old", "started": "event"}
+	if !maps.Equal(registry.addresses, want) {
+		t.Errorf("got the servers %v, want %v", registry.addresses, want)
 	}
 }

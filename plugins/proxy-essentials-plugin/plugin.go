@@ -125,7 +125,7 @@ func (a *application) follow(ctx context.Context) error {
 		return err
 	}
 	if err := a.cloud.OnServerEvent(func(event cloud.ServerEvent) {
-		if event.Server.ID == cloud.ServerID() && !event.Gone {
+		if event.Server.ID == cloud.ServerID() && event.Server.State != cloud.StateStopped {
 			a.joinStates.update(ctx, event.Server)
 			a.layouts.update(event.Server)
 		}

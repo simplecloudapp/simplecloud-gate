@@ -7,48 +7,51 @@ import (
 	"go.minekube.com/gate/pkg/edition/java/proxy"
 )
 
-// checkJoin returns why the player can't join the proxy, or "" if they can.
-func (a *application) checkJoin(player proxy.Player) (denied string) {
+// checkJoin decides whether the player can join the proxy. If they can't, kick is the text to show, which can be empty.
+func (a *application) checkJoin(player proxy.Player) (kick string, allowed bool) {
 	settings := a.settings.Load()
 	if settings.config.Whitelist.contains(player.Username(), player.ID()) {
-		return ""
+		return "", true
 	}
-	state, denied := a.checkJoinState(settings, player, a.joinStates.ofProxy(), "this proxy")
-	if denied == "" && a.isFull() && !player.HasPermission(state.Permission.Full) {
-		return settings.messages.Kick.NetworkFull
+	state := a.joinStates.ofProxy()
+	if kick, allowed = a.checkJoinState(settings, player, state, "this proxy"); !allowed {
+		return kick, false
 	}
-	return denied
+	if a.isFull() && !player.HasPermission(settings.config.joinState(state).Permission.Full) {
+		return settings.messages.Kick.NetworkFull, false
+	}
+	return "", true
 }
 
-// checkSwitch returns why the player can't join the server, or "" if they can.
-func (a *application) checkSwitch(player proxy.Player, server string) (denied string) {
+// checkSwitch decides whether the player can join the server. If they can't, kick is the text to show, which can be
+// empty.
+func (a *application) checkSwitch(player proxy.Player, server string) (kick string, allowed bool) {
 	settings := a.settings.Load()
 	if settings.config.Whitelist.contains(player.Username(), player.ID()) {
-		return ""
+		return "", true
 	}
 	state := a.joinStates.ofServer(server)
 	if state == "" {
 		a.log.Info("the join states of the servers aren't loaded yet, so a player can't join",
 			"player", player.Username(), "server", server)
-		return settings.messages.Kick.NoJoinState
+		return settings.messages.Kick.NoJoinState, false
 	}
-	_, denied = a.checkJoinState(settings, player, state, server)
-	return denied
+	return a.checkJoinState(settings, player, state, server)
 }
 
-func (a *application) checkJoinState(settings *settings, player proxy.Player, name, target string) (state *JoinState, denied string) {
-	state = settings.config.joinState(name)
+func (a *application) checkJoinState(settings *settings, player proxy.Player, name, target string) (kick string, allowed bool) {
+	state := settings.config.joinState(name)
 	if state == nil {
 		a.log.Error(nil, "a join state isn't in config.yml, so nobody can join until it is added or changed", "state", name)
-		return nil, settings.messages.Kick.NoJoinState
+		return settings.messages.Kick.NoJoinState, false
 	}
 	permission := state.Permission.Join
 	if strings.TrimSpace(permission) != "" && !player.HasPermission(permission) {
 		a.log.Info("a player doesn't have the permission to join",
 			"player", player.Username(), "permission", permission, "target", target)
-		return state, settings.messages.Kick.NoPermission
+		return settings.messages.Kick.NoPermission, false
 	}
-	return state, ""
+	return "", true
 }
 
 // isFull reports whether this proxy and the others of its group have as many players as the group allows.

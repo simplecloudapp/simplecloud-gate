@@ -30,6 +30,7 @@ type Connection struct {
 	nats        *nats.Conn
 	log         logr.Logger
 	serverNames atomic.Pointer[ServerNames]
+	recent
 }
 
 // ServerNames returns the name that a server has on this proxy, or false if it isn't registered.
@@ -87,6 +88,7 @@ func open(ctx context.Context, gate *proxy.Proxy) (*Connection, error) {
 		return nil, err
 	}
 	connection := &Connection{Client: client, nats: natsConnection, log: log}
+	connection.recent = newRecent(connection)
 	players := newPlayers(connection, gate)
 	if err := connection.start(ctx, players); err != nil {
 		client.Close()

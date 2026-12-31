@@ -7,6 +7,7 @@ import (
 
 	"github.com/robinbraemer/event"
 	"go.minekube.com/common/minecraft/component"
+	"go.minekube.com/gate/pkg/edition/java/lite"
 	"go.minekube.com/gate/pkg/edition/java/proxy"
 	"go.minekube.com/gate/pkg/util/netutil"
 	"go.minekube.com/gate/pkg/util/uuid"
@@ -81,7 +82,7 @@ func (a *application) resolver(configs *configs) resolver {
 func travelerOf(player proxy.Player) traveler {
 	traveler := traveler{hasPermission: player.HasPermission}
 	if host := player.VirtualHost(); host != nil {
-		traveler.host = netutil.Host(host)
+		traveler.host = lite.ClearVirtualHost(netutil.Host(host))
 	}
 	if current := player.CurrentServer(); current != nil {
 		traveler.from = current.Server().ServerInfo().Name()

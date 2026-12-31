@@ -5,6 +5,7 @@ import (
 	"net/netip"
 
 	"github.com/robinbraemer/event"
+	"go.minekube.com/gate/pkg/edition/java/lite"
 	"go.minekube.com/gate/pkg/edition/java/ping"
 	"go.minekube.com/gate/pkg/edition/java/proxy"
 	"go.minekube.com/gate/pkg/util/netutil"
@@ -26,8 +27,8 @@ func (a *application) registerListeners() {
 }
 
 func (a *application) onLogin(e *proxy.LoginEvent) {
-	if denied := a.checkJoin(e.Player()); denied != "" {
-		e.Deny(a.playerText(denied, unknownServer, e.Player()))
+	if kick, allowed := a.checkJoin(e.Player()); !allowed {
+		e.Deny(a.playerText(kick, unknownServer, e.Player()))
 	}
 }
 
@@ -36,11 +37,11 @@ func (a *application) onServerSwitch(e *proxy.ServerPreConnectEvent) {
 		return
 	}
 	player, server := e.Player(), e.Server().ServerInfo().Name()
-	denied := a.checkSwitch(player, server)
-	if denied == "" {
+	kick, allowed := a.checkSwitch(player, server)
+	if allowed {
 		return
 	}
-	text := a.playerText(denied, server, player)
+	text := a.playerText(kick, server, player)
 	e.Deny()
 	if player.CurrentServer() == nil {
 		player.Disconnect(text)
@@ -54,7 +55,7 @@ func (a *application) onPing(e *proxy.PingEvent) {
 	settings, answer := a.settings.Load(), e.Ping()
 	domain := ""
 	if host := e.Connection().VirtualHost(); host != nil {
-		domain = netutil.Host(host)
+		domain = lite.ClearVirtualHost(netutil.Host(host))
 	}
 	name := a.layouts.name(domain)
 	layout := settings.layout(name)

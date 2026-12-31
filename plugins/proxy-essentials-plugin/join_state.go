@@ -128,8 +128,13 @@ func (j *joinStates) load(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	j.groupID, j.groupState = server.GroupID, j.of(cloud.Properties(group.Properties))
-	return nil
+	state := j.of(cloud.Properties(group.Properties))
+	if j.groupID == "" {
+		j.groupID, j.groupState = server.GroupID, state
+		return nil
+	}
+	// The group may have changed while there was no connection.
+	return j.changeGroupState(ctx, state)
 }
 
 // update follows a change of this proxy in SimpleCloud.
@@ -178,19 +183,25 @@ func (j *joinStates) defaultState(ctx context.Context, server cloud.Server) (str
 	}
 }
 
-// followGroup gives this proxy the new join state of its group, unless the proxy had another one than the group.
+// followGroup follows a change of the group in SimpleCloud.
 func (j *joinStates) followGroup(ctx context.Context, group *groupInfo) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if group.id != j.groupID {
 		return
 	}
-	previous := j.groupState
-	j.groupState = j.of(group.properties)
-	if previous == j.groupState || previous != j.ofProxy() {
-		return
-	}
-	if err := setServerProperty(ctx, j.cloud, cloud.ServerID(), joinStateProperty, j.groupState); err != nil {
+	if err := j.changeGroupState(ctx, j.of(group.properties)); err != nil {
 		j.log.Error(err, "could not follow the join state of the group", "group", group.name)
 	}
+}
+
+// changeGroupState gives this proxy the new join state of its group, unless the proxy had another one than the group.
+func (j *joinStates) changeGroupState(ctx context.Context, state string) error {
+	if state != j.groupState && j.groupState == j.ofProxy() {
+		if err := setServerProperty(ctx, j.cloud, cloud.ServerID(), joinStateProperty, state); err != nil {
+			return err
+		}
+	}
+	j.groupState = state
+	return nil
 }

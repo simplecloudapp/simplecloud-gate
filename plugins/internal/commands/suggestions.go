@@ -15,12 +15,10 @@ const (
 	TargetTypePersistentServer = "ps"
 )
 
-// Without an answer of the controller there are no suggestions.
-
 // GroupArgument is the name of a group.
 func GroupArgument(connection *cloud.Connection) brigodier.ArgumentNodeBuilder {
 	return brigodier.Argument("group", brigodier.SingleWord).
-		Suggests(Suggest(func(c *command.Context) []string { return groupNames(c, connection) }))
+		Suggests(Suggest(func(*command.Context) []string { return groupNames(connection) }))
 }
 
 // TargetTypeArgument says whether the next argument is a group or a persistent server.
@@ -37,11 +35,10 @@ func TargetArgument(connection *cloud.Connection) brigodier.ArgumentNodeBuilder 
 		Suggests(Suggest(func(c *command.Context) []string {
 			switch strings.ToLower(c.String("targetType")) {
 			case TargetTypeGroup:
-				return groupNames(c, connection)
+				return groupNames(connection)
 			case TargetTypePersistentServer:
-				servers, _, _ := connection.PersistentServers.List(c, nil)
 				var names []string
-				for _, server := range servers {
+				for _, server := range connection.RecentPersistentServers() {
 					names = append(names, server.GetName())
 				}
 				return names
@@ -58,19 +55,19 @@ func ServerIDArgument(connection *cloud.Connection, group func(c *command.Contex
 			if name == "" {
 				return nil
 			}
-			servers, _ := connection.ListRunningServers(c, name)
 			var ids []string
-			for _, server := range servers {
-				ids = append(ids, strconv.Itoa(int(server.NumericalID)))
+			for _, server := range connection.RecentServers() {
+				if server.GroupName == name {
+					ids = append(ids, strconv.Itoa(int(server.NumericalID)))
+				}
 			}
 			return ids
 		}))
 }
 
-func groupNames(c *command.Context, connection *cloud.Connection) []string {
-	groups, _, _ := connection.Groups.List(c, nil)
+func groupNames(connection *cloud.Connection) []string {
 	var names []string
-	for _, group := range groups {
+	for _, group := range connection.RecentGroups() {
 		names = append(names, group.GetName())
 	}
 	return names

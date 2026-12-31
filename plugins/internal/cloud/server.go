@@ -172,13 +172,11 @@ func Properties(properties map[string]*any) map[string]any {
 	return plain
 }
 
-// ServerEvent says that a server changed.
+// ServerEvent says that a server changed. A server that is gone has the state StateStopped.
 type ServerEvent struct {
 	Server Server
 	// OldState is the state before the event, or "" if the state didn't change.
 	OldState string
-	// Gone is true if the server stopped or was deleted.
-	Gone bool
 }
 
 // serverEvent is what the events about servers have in common.
@@ -198,7 +196,7 @@ func (c *Connection) OnServerEvent(handler func(ServerEvent)) error {
 		handler(ServerEvent{Server: serverFromEvent(event, stateName(state.String()))})
 	}
 	gone := func(event serverEvent) {
-		handler(ServerEvent{Server: serverFromEvent(event, StateStopped), Gone: true})
+		handler(ServerEvent{Server: serverFromEvent(event, StateStopped)})
 	}
 	return errors.Join(
 		Subscribed(c.Events.OnServerStarted(func(event *cloudapi.ServerStartedEvent) { changed(event, event.GetState()) })),

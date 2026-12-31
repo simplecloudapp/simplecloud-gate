@@ -116,6 +116,13 @@ func (r *registerer) sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	r.replace(servers, changed)
+	r.log.Info("loaded the servers", "count", len(servers))
+	return nil
+}
+
+// replace makes the loaded servers the only ones. It leaves out those that changed while they were loaded.
+func (r *registerer) replace(servers []cloud.Server, changed map[string]bool) {
 	running := map[string]bool{}
 	for _, server := range servers {
 		running[server.ID] = true
@@ -130,15 +137,13 @@ func (r *registerer) sync(ctx context.Context) error {
 			r.register(server)
 		}
 	}
-	r.log.Info("loaded the servers", "count", len(servers))
-	return nil
 }
 
 func (r *registerer) onEvent(event cloud.ServerEvent) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	server := event.Server
-	if event.Gone {
+	if server.State == cloud.StateStopped {
 		r.markChanged(server.ID)
 		r.unregister(server.ID)
 		return
