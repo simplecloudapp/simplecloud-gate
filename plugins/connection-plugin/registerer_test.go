@@ -29,7 +29,7 @@ func TestServerEvents(t *testing.T) {
 	}
 	available := changed(lobby(cloud.StateAvailable), "STARTING")
 	proxy := lobby(cloud.StateAvailable)
-	proxy.Type = cloud.TypeProxy
+	proxy.Type = "PROXY"
 	withoutPort := lobby(cloud.StateAvailable)
 	withoutPort.Port = 0
 	standalone := lobby(cloud.StateAvailable)

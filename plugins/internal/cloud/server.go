@@ -12,11 +12,8 @@ import (
 	cloudapi "github.com/simplecloudapp/cloud-api/go"
 )
 
-// Types of servers.
-const (
-	TypeServer = "SERVER"
-	TypeProxy  = "PROXY"
-)
+// TypeServer is the type of the servers that players play on.
+const TypeServer = "SERVER"
 
 // States of servers.
 const (
@@ -76,9 +73,6 @@ func (s Server) Stopping() bool {
 
 // Online reports whether the server is ready for players.
 func (s Server) Online() bool { return s.State == StateAvailable || s.State == StateIngame }
-
-// Property returns the text of a property that was set on the server itself, or "".
-func (s Server) Property(name string) string { return PropertyText(s.Properties[name]) }
 
 // AllProperties returns the properties of the group or persistent server, overridden by those of the server itself.
 func (s Server) AllProperties() map[string]any {

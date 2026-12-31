@@ -61,16 +61,6 @@ func TestDeserializeLikeAdventure(t *testing.T) {
 	}
 }
 
-func TestDeserializeWithOnlyKnowsTheGivenTags(t *testing.T) {
-	got, err := DeserializeWith("<b><name>", Unparsed("name", "x"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"text(<b>x)"}; !reflect.DeepEqual(flatten(got), want) {
-		t.Errorf("got %v, want %v", flatten(got), want)
-	}
-}
-
 func TestDeserializeDoesNotChangeInsertedComponents(t *testing.T) {
 	inserted := &component.Text{Content: "ab", Extra: []component.Component{&component.Text{Content: "c"}}}
 	for range 2 {

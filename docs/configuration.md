@@ -149,10 +149,11 @@ players. `<group|ps>` says whether the target is a group or a persistent server.
 
 | Command | Description |
 | --- | --- |
-| `/scproxy joinstate list` | List the join states of all groups |
-| `/scproxy joinstate info [<group\|ps> <target> [id]]` | Show the join state of this proxy or of a target |
+| `/scproxy joinstate list` | List the join states and the permissions to join |
+| `/scproxy joinstate info` | Show the join states of all groups and persistent servers |
+| `/scproxy joinstate info <group\|ps> <target> [id]` | Show the join state of a target |
 | `/scproxy joinstate set <group\|ps> <target> <joinstate> [id]` | Change the join state of a target |
-| `/scproxy layout info [group]` | Show the layout of this proxy or of a group |
+| `/scproxy layout info [group]` | Show `initial-layout` or the layout of a group |
 | `/scproxy layout set <group> <layout>` | Change the layout of a group |
 | `/scproxy reload` | Reload the configuration |
 

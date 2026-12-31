@@ -12,21 +12,13 @@ const maxPlaceholderDepth = 16
 
 // Deserialize turns the message into a component. Later resolvers win over earlier ones and over the standard tags.
 func Deserialize(message string, resolvers ...Resolver) (component.Component, error) {
-	return newContext(append([]Resolver{standardTags}, resolvers...)).Deserialize(message)
-}
-
-// DeserializeWith is like Deserialize, but only knows the tags of the given resolvers.
-func DeserializeWith(message string, resolvers ...Resolver) (component.Component, error) {
-	return newContext(resolvers).Deserialize(message)
+	context := &Context{resolvers: append([]Resolver{standardTags}, resolvers...)}
+	return context.Deserialize(message)
 }
 
 // Context is what a tag is resolved in.
 type Context struct {
 	resolvers []Resolver
-}
-
-func newContext(resolvers []Resolver) *Context {
-	return &Context{resolvers: resolvers}
 }
 
 // Deserialize turns a tag's argument into a component. It knows the same tags as the whole message.
