@@ -1,21 +1,15 @@
+// Package connection registers the servers of SimpleCloud on the proxy and decides which one players are sent to.
 package connection
 
 import (
 	"context"
-	"fmt"
-	"time"
+	"sync"
+	"sync/atomic"
 
-	controllerv2 "buf.build/gen/go/simplecloud/controller/protocolbuffers/go"
 	"github.com/go-logr/logr"
-	"github.com/nats-io/nats.go"
-	"github.com/robinbraemer/event"
-	cloudapi "github.com/simplecloudapp/cloud-api/go"
+	"github.com/simplecloudapp/simplecloud-gate/plugins/internal/cloud"
+	"github.com/simplecloudapp/simplecloud-gate/plugins/internal/config"
 	"go.minekube.com/gate/pkg/edition/java/proxy"
-)
-
-const (
-	initialSyncRetry = 5 * time.Second
-	serverPageSize   = int32(500)
 )
 
 var Plugin = proxy.Plugin{
@@ -23,187 +17,107 @@ var Plugin = proxy.Plugin{
 	Init: initialize,
 }
 
+// ServerName returns the name that a server of SimpleCloud has on this proxy, or false if it isn't registered.
+func ServerName(gate *proxy.Proxy, serverID string) (name string, ok bool) {
+	return cloud.ServerName(gate, serverID)
+}
+
 type application struct {
-	ctx       context.Context
-	gate      *proxy.Proxy
-	configs   *configStore
-	client    *cloudapi.Client
-	registrar *registrar
-	log       logr.Logger
+	gate    *proxy.Proxy
+	log     logr.Logger
+	folder  *config.Folder
+	configs atomic.Pointer[configs]
+	kicks   kickedServers
+	// registerer is nil if registration was disabled at the start.
+	registerer *registerer
+
+	reloading         sync.Mutex
+	additionalServers []AdditionalServer
 }
 
 func initialize(ctx context.Context, gate *proxy.Proxy) error {
 	log := logr.FromContextOrDiscard(ctx).WithName("simplecloud-connection")
-	configStore, err := newConfigStore(configDir())
+	app := &application{gate: gate, log: log, folder: config.NewFolder("simplecloud-connection", defaultFiles(), log)}
+	app.folder.Install()
+	loaded, err := loadConfigs(app.folder)
 	if err != nil {
 		return err
 	}
+	app.use(loaded)
 
-	app := &application{ctx: ctx, gate: gate, configs: configStore, log: log}
-	app.registrar = newRegistrar(gate, func() RegistrationConfig {
-		return app.configs.get().Connection.Registration
-	}, log)
-
-	loaded := configStore.get()
-	if loaded.Connection.Registration.Enabled {
-		if err := app.registrar.reset(loaded.Connection.Registration.AdditionalServers); err != nil {
+	connection, err := cloud.Connect(ctx, gate)
+	if err != nil {
+		return err
+	}
+	if loaded.connection.Registration.Enabled {
+		for _, server := range gate.Servers() {
+			gate.Unregister(server.ServerInfo())
+		}
+		app.registerer = newRegisterer(connection, gate, app.registration, log)
+		app.replaceAdditionalServers(loaded.connection.Registration.AdditionalServers)
+		if err := app.registerer.start(ctx); err != nil {
 			return err
 		}
-
-		options := cloudapi.DefaultOptions()
-		if options.Component == "" {
-			options.Component = "simplecloud-gate"
-		}
-		client, err := cloudapi.NewClient(options)
-		if err != nil {
-			return fmt.Errorf("create SimpleCloud client: %w", err)
-		}
-		app.client = client
-		client.Events.SetErrorHandler(func(subject string, err error) {
-			log.Error(err, "could not decode SimpleCloud event", "subject", subject)
-		})
 	}
-
 	app.registerListeners()
-	app.registerCommands(loaded.Commands)
-	event.Subscribe(gate.Event(), 0, func(*proxy.ShutdownEvent) {
-		if app.client != nil {
-			if err := app.client.Close(); err != nil {
-				log.Error(err, "could not close SimpleCloud client")
-			}
+	app.registerCommands()
+	app.folder.Watch(ctx, func() {
+		if err := app.reload(); err != nil {
+			log.Error(err, "could not reload the configs, the old ones stay in use")
 		}
 	})
-	if app.client != nil {
-		go app.run()
-	}
-	log.Info("SimpleCloud connection plugin initialized")
+	log.Info("SimpleCloud Connection is ready")
 	return nil
 }
 
-func (a *application) run() {
-	for {
-		select {
-		case <-a.ctx.Done():
-			return
-		default:
-		}
-
-		if err := a.subscribe(); err != nil {
-			a.log.Error(err, "could not subscribe to SimpleCloud server events; retrying")
-			if !a.waitForRetry() {
-				return
-			}
-			continue
-		}
-		a.syncInitialServers()
-		return
-	}
+func (a *application) registration() RegistrationConfig {
+	return a.configs.Load().connection.Registration
 }
 
-func (a *application) subscribe() error {
-	subscriptions := make([]*nats.Subscription, 0, 2)
-	subscribe := func(subscription *nats.Subscription, err error) error {
-		if err != nil {
-			for _, existing := range subscriptions {
-				_ = existing.Unsubscribe()
-			}
-			return err
-		}
-		subscriptions = append(subscriptions, subscription)
-		return nil
+// use makes the configs the current ones.
+func (a *application) use(loaded *configs) {
+	for _, name := range loaded.undefinedConnections() {
+		a.log.Info("a connection is used, but not defined in config.yml", "connection", name)
 	}
-
-	if err := subscribe(a.client.Events.OnServerStateChanged(a.onServerStateChanged)); err != nil {
-		return fmt.Errorf("subscribe to SimpleCloud server-state events: %w", err)
-	}
-	if err := subscribe(a.client.Events.OnServerStopped(func(event *cloudapi.ServerStoppedEvent) {
-		a.registrar.unregister(event.GetServerId())
-	})); err != nil {
-		return fmt.Errorf("subscribe to SimpleCloud server-stop events: %w", err)
-	}
-	return nil
+	a.configs.Store(loaded)
 }
 
-func (a *application) onServerStateChanged(event *cloudapi.ServerStateChangedEvent) {
-	if event.GetNewState() != controllerv2.ServerState_SERVER_STATE_AVAILABLE ||
-		event.GetOldState() == controllerv2.ServerState_SERVER_STATE_AVAILABLE {
-		return
-	}
-	server, err := cloudServerFromEvent(event)
+func (a *application) reload() error {
+	a.reloading.Lock()
+	defer a.reloading.Unlock()
+	loaded, err := loadConfigs(a.folder)
 	if err != nil {
-		a.log.Error(err, "could not read SimpleCloud server-state event")
-		return
+		return err
 	}
-	if !stringsEqualServerType(server.typeName) {
-		return
+	a.use(loaded)
+	if loaded.connection.Registration.Enabled != (a.registerer != nil) {
+		a.log.Info("a change of registration.enabled needs a restart")
 	}
-	if _, err := a.registrar.register(server); err != nil {
-		a.log.Error(err, "could not register available SimpleCloud server", "id", event.GetServerId())
+	if a.registerer != nil {
+		a.replaceAdditionalServers(loaded.connection.Registration.AdditionalServers)
+		a.registerer.reload()
 	}
-}
-
-func stringsEqualServerType(serverType string) bool {
-	return serverType == "SERVER"
-}
-
-func (a *application) syncInitialServers() {
-	for {
-		if err := a.syncInitialServersOnce(); err == nil {
-			return
-		} else {
-			a.log.Error(err, "could not perform initial SimpleCloud server sync; retrying")
-		}
-		if !a.waitForRetry() {
-			return
-		}
-	}
-}
-
-func (a *application) waitForRetry() bool {
-	timer := time.NewTimer(initialSyncRetry)
-	defer timer.Stop()
-	select {
-	case <-a.ctx.Done():
-		return false
-	case <-timer.C:
-		return true
-	}
-}
-
-func (a *application) syncInitialServersOnce() error {
-	registered := 0
-	for offset := int32(0); ; offset += serverPageSize {
-		limit := serverPageSize
-		pageOffset := offset
-		servers, _, err := a.client.Servers.List(a.ctx, &cloudapi.ServerQuery{
-			States: []string{"AVAILABLE"},
-			Types:  []string{"SERVER"},
-			Limit:  &limit,
-			Offset: &pageOffset,
-		})
-		if err != nil {
-			return err
-		}
-
-		for _, summary := range servers {
-			server, err := cloudServerFromSummary(summary)
-			if err != nil {
-				a.log.Error(err, "could not read SimpleCloud server from initial sync")
-				continue
-			}
-			added, err := a.registrar.register(server)
-			if err != nil {
-				a.log.Error(err, "could not register SimpleCloud server from initial sync", "id", server.id)
-				continue
-			}
-			if added {
-				registered++
-			}
-		}
-		if int32(len(servers)) < serverPageSize {
-			break
-		}
-	}
-	a.log.Info("completed initial SimpleCloud server sync", "registered", registered)
 	return nil
+}
+
+func (a *application) replaceAdditionalServers(servers []AdditionalServer) {
+	registry := gateRegistry{a.gate, a.log}
+	for _, server := range a.additionalServers {
+		if !hasServer(servers, server) {
+			registry.unregister(server.Name)
+		}
+	}
+	for _, server := range servers {
+		registry.register(server.Name, server.Address, server.Port)
+	}
+	a.additionalServers = servers
+}
+
+func hasServer(servers []AdditionalServer, wanted AdditionalServer) bool {
+	for _, server := range servers {
+		if server == wanted {
+			return true
+		}
+	}
+	return false
 }
