@@ -103,9 +103,10 @@ func (a *application) showPlayers(layout *Layout, answer *ping.ServerPing) {
 // not get those of the other proxies too: it would store them as players of this proxy, and the others would count them
 // again.
 //
-// SimpleCloud's start wrapper pings from the same machine. If the proxy runs in a container, the ping comes from the
+// SimpleCloud's start wrapper pings from the same machine. If the proxy runs in a container, the ping can come from the
 // container network or the IP of the machine. The wrapper always sends the protocol of Minecraft 1.7.2 and an IP as the
-// host, which tells it apart from most other pings from there. Such old clients and some websites send the same.
+// host. Old clients and some website tools send the same. If their connection comes from such an address too, they only
+// get the players of this proxy.
 func mayBeFromSimpleCloud(connection proxy.Inbound) bool {
 	if isLocal(connection.RemoteAddr()) {
 		return true
@@ -127,7 +128,6 @@ func mayBeFromSimpleCloud(connection proxy.Inbound) bool {
 	if err != nil {
 		return false
 	}
-	source = source.Unmap()
 	return source.IsPrivate() || source == host
 }
 
