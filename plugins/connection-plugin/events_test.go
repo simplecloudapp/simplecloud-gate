@@ -1,46 +1,48 @@
 package connection
 
 import (
+	"net"
+	"slices"
 	"testing"
 
-	controllerv2 "buf.build/gen/go/simplecloud/controller/protocolbuffers/go"
+	"go.minekube.com/gate/pkg/edition/java/proxy"
+	"go.minekube.com/gate/pkg/util/netutil"
+	"go.minekube.com/gate/pkg/util/uuid"
 )
 
-func TestCloudServerFromEvent(t *testing.T) {
-	groupBase := &controllerv2.BaseServerConfig{
-		Name:       "Lobby",
-		Type:       controllerv2.ServerType_SERVER_TYPE_SERVER,
-		Properties: map[string]string{"region": "global"},
+func TestKickedServers(t *testing.T) {
+	var kicks kickedServers
+	alice, bob := uuid.New(), uuid.New()
+	kicks.record(alice, "lobby-1")
+	kicks.record(bob, "game-1")
+	if got := kicks.record(alice, "lobby-2"); !slices.Equal(got, []string{"lobby-1", "lobby-2"}) {
+		t.Errorf("got %v", got)
 	}
-	config := &controllerv2.BaseServerConfig{
-		Type:       controllerv2.ServerType_SERVER_TYPE_SERVER,
-		Properties: map[string]string{"region": "eu"},
-		SourceConfig: controllerv2.SourceConfig_builder{
-			Blueprint: &controllerv2.BlueprintConfig{Configurator: "paper"},
-		}.Build(),
+	kicks.clear(alice)
+	if got := kicks.record(alice, "lobby-3"); !slices.Equal(got, []string{"lobby-3"}) {
+		t.Errorf("got %v after the kicks were cleared", got)
 	}
-	event := &controllerv2.ServerStartedEvent{
-		ServerId:    "server-id",
-		Config:      config,
-		GroupConfig: &controllerv2.ServerGroupConfig{BaseConfig: groupBase},
-		RuntimeInfo: &controllerv2.ServerRuntimeInfo{
-			Ip:          "10.0.0.1",
-			Port:        25565,
-			NumericalId: 4,
-		},
-	}
+}
 
-	server, err := cloudServerFromEvent(event)
-	if err != nil {
-		t.Fatal(err)
+type fakePlayer struct {
+	proxy.Player
+	host net.Addr
+}
+
+func (p fakePlayer) VirtualHost() net.Addr                 { return p.host }
+func (p fakePlayer) CurrentServer() proxy.ServerConnection { return nil }
+func (p fakePlayer) HasPermission(string) bool             { return false }
+
+func TestTravelerHost(t *testing.T) {
+	for _, host := range []string{
+		"play.example.com", "play.example.com.", "play.example.com\x00FML2\x00", "play.example.com.\x00FML\x00",
+	} {
+		player := fakePlayer{host: netutil.NewAddr(net.JoinHostPort(host, "25565"), "tcp")}
+		if got := travelerOf(player).host; got != "play.example.com" {
+			t.Errorf("%q: got %q", host, got)
+		}
 	}
-	if server.id != "server-id" || server.baseName != "Lobby" || server.typeName != "SERVER" {
-		t.Fatalf("unexpected event conversion: %#v", server)
-	}
-	if server.ip != "10.0.0.1" || server.port != 25565 || server.numericalID != 4 {
-		t.Fatalf("unexpected runtime conversion: %#v", server)
-	}
-	if server.properties["region"] != "eu" || server.configurator != "paper" {
-		t.Fatalf("effective configuration was not merged: %#v", server)
+	if got := travelerOf(fakePlayer{}).host; got != "" {
+		t.Errorf("without a host: got %q", got)
 	}
 }

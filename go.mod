@@ -3,14 +3,20 @@ module github.com/simplecloudapp/simplecloud-gate
 go 1.26.9
 
 require (
-	buf.build/gen/go/simplecloud/controller/protocolbuffers/go v1.36.11-20260307111646-50c9870526a2.1
+	buf.build/gen/go/simplecloud/adventure/protocolbuffers/go v1.36.12-20260902113455-2e6f3d5e83b3.2
+	buf.build/gen/go/simplecloud/controller/protocolbuffers/go v1.36.12-20261016140109-c8833753d47f.2
+	buf.build/gen/go/simplecloud/player/protocolbuffers/go v1.36.12-20261108141701-5bed564c5441.2
+	github.com/dlclark/regexp2 v1.12.0
 	github.com/go-logr/logr v1.4.4
-	github.com/nats-io/nats.go v1.47.0
+	github.com/google/uuid v1.6.0
+	github.com/nats-io/nats.go v1.55.0
 	github.com/robinbraemer/event v0.1.1
-	github.com/simplecloudapp/cloud-api/go v0.0.0-20260808194630-51fc44220295
+	github.com/simplecloudapp/cloud-api/go v0.0.0-20261222125106-da7fa4e603b8
 	go.minekube.com/brigodier v0.0.2
 	go.minekube.com/common v0.4.0
 	go.minekube.com/gate v0.87.3
+	golang.org/x/image v0.46.0
+	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -40,7 +46,6 @@ require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/honeycombio/otel-config-go v1.17.0 // indirect
 	github.com/jellydator/ttlcache/v3 v3.4.1 // indirect
@@ -48,7 +53,7 @@ require (
 	github.com/lucasb-eyer/go-colorful v1.4.0 // indirect
 	github.com/lufia/plan9stats v0.0.0-20250827001030-24949be3fa54 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/nats-io/nkeys v0.4.11 // indirect
+	github.com/nats-io/nkeys v0.4.16 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
 	github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
@@ -111,5 +116,4 @@ require (
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/grpc v1.85.0 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 )

@@ -1,94 +1,115 @@
 package connection
 
 import (
-	"fmt"
+	"slices"
+	"strings"
+	"sync"
 
-	controllerv2 "buf.build/gen/go/simplecloud/controller/protocolbuffers/go"
+	"github.com/robinbraemer/event"
+	"go.minekube.com/common/minecraft/component"
+	"go.minekube.com/gate/pkg/edition/java/lite"
+	"go.minekube.com/gate/pkg/edition/java/proxy"
+	"go.minekube.com/gate/pkg/util/netutil"
+	"go.minekube.com/gate/pkg/util/uuid"
 )
 
-type serverSnapshotEvent interface {
-	GetServerId() string
-	GetConfig() *controllerv2.BaseServerConfig
-	GetRuntimeInfo() *controllerv2.ServerRuntimeInfo
-	GetGroupConfig() *controllerv2.ServerGroupConfig
-	GetPersistentServerConfig() *controllerv2.PersistentServerConfig
+// kickPriority lets this plugin decide before the others where a kicked player goes.
+const kickPriority = 1000
+
+func (a *application) registerListeners() {
+	events := a.gate.Event()
+	event.Subscribe(events, 0, a.onChooseInitialServer)
+	event.Subscribe(events, kickPriority, a.onKickedFromServer)
+	event.Subscribe(events, 0, func(e *proxy.ServerPostConnectEvent) { a.kicks.clear(e.Player().ID()) })
+	event.Subscribe(events, 0, func(e *proxy.DisconnectEvent) { a.kicks.clear(e.Player().ID()) })
 }
 
-func cloudServerFromEvent(event serverSnapshotEvent) (cloudServer, error) {
-	config := event.GetConfig()
-	runtime := event.GetRuntimeInfo()
-	if config == nil {
-		return cloudServer{}, fmt.Errorf("SimpleCloud server event %s has no config", event.GetServerId())
+func (a *application) onChooseInitialServer(e *proxy.PlayerChooseInitialServerEvent) {
+	configs := a.configs.Load()
+	if target := a.resolver(configs).joinTarget(travelerOf(e.Player())); target != nil {
+		e.SetInitialServer(a.gate.Server(target.name))
+		return
 	}
-	if runtime == nil {
-		return cloudServer{}, fmt.Errorf("SimpleCloud server event %s has no runtime info", event.GetServerId())
+	if !configs.connection.NetworkJoinTargets.Enabled {
+		return
 	}
-
-	baseConfig := config
-	baseName := ""
-	persistent := false
-	if groupConfig := event.GetGroupConfig(); groupConfig != nil && groupConfig.GetBaseConfig() != nil {
-		baseConfig = groupConfig.GetBaseConfig()
-		baseName = baseConfig.GetName()
-	} else if persistentConfig := event.GetPersistentServerConfig(); persistentConfig != nil && persistentConfig.GetBaseConfig() != nil {
-		baseConfig = persistentConfig.GetBaseConfig()
-		baseName = baseConfig.GetName()
-		persistent = true
-	}
-	if baseName == "" {
-		baseName = config.GetName()
-	}
-
-	properties := make(map[string]any)
-	for key, value := range baseConfig.GetProperties() {
-		properties[key] = value
-	}
-	for key, value := range config.GetProperties() {
-		properties[key] = value
-	}
-
-	typeName := config.GetType().String()
-	if config.GetType() == controllerv2.ServerType_SERVER_TYPE_UNSPECIFIED {
-		typeName = baseConfig.GetType().String()
-	}
-	typeName = enumSuffix(typeName)
-
-	serverConfigurator := sourceConfigurator(config)
-	if serverConfigurator == "" {
-		serverConfigurator = sourceConfigurator(baseConfig)
-	}
-	if serverConfigurator == "" {
-		serverConfigurator = stringProperty(properties, "configurator")
-	}
-
-	serverID := event.GetServerId()
-	if serverID == "" {
-		serverID = runtime.GetServerId()
-	}
-	return cloudServer{
-		id:           serverID,
-		baseName:     baseName,
-		typeName:     typeName,
-		ip:           runtime.GetIp(),
-		port:         runtime.GetPort(),
-		numericalID:  runtime.GetNumericalId(),
-		properties:   properties,
-		configurator: serverConfigurator,
-		persistent:   persistent,
-	}, nil
+	e.SetInitialServer(nil)
+	e.Player().Disconnect(configs.messages.Text(configs.messages.Kick.NoTargetConnection))
 }
 
-func sourceConfigurator(config *controllerv2.BaseServerConfig) string {
-	if config == nil || config.GetSourceConfig() == nil || config.GetSourceConfig().GetBlueprint() == nil {
-		return ""
+func (a *application) onKickedFromServer(e *proxy.KickedFromServerEvent) {
+	configs := a.configs.Load()
+	onServer := e.Player().CurrentServer() != nil
+	if !configs.connection.Fallback.Enabled || (e.KickedDuringServerConnect() && onServer) {
+		return
 	}
-	return config.GetSourceConfig().GetBlueprint().GetConfigurator()
+	player := travelerOf(e.Player())
+	player.from = e.Server().ServerInfo().Name()
+	refused := a.kicks.record(e.Player().ID(), player.from)
+	if target := a.resolver(configs).fallbackTarget(player, refused); target != nil {
+		if server := a.gate.Server(target.name); server != nil {
+			e.SetResult(&proxy.RedirectPlayerKickResult{Server: server})
+			return
+		}
+	}
+	e.SetResult(&proxy.DisconnectPlayerKickResult{Reason: disconnectReason(e, configs, onServer)})
 }
 
-func enumSuffix(value string) string {
-	const prefix = "SERVER_TYPE_"
-	if len(value) >= len(prefix) && value[:len(prefix)] == prefix {
-		return value[len(prefix):]
+// disconnectReason returns the reason of the last server to players who never got onto the network.
+func disconnectReason(e *proxy.KickedFromServerEvent, configs *configs, onServer bool) component.Component {
+	if reason := e.OriginalReason(); reason != nil && !onServer {
+		return reason
 	}
-	return value
+	return configs.messages.Text(configs.messages.Kick.NoFallbackServers)
+}
+
+// resolver returns a resolver for the servers that are on the proxy right now.
+func (a *application) resolver(configs *configs) resolver {
+	var stopping map[string]bool
+	if a.registerer != nil {
+		stopping = a.registerer.stoppingNames()
+	}
+	var servers []server
+	for _, registered := range a.gate.Servers() {
+		name := registered.ServerInfo().Name()
+		servers = append(servers, server{name: name, players: registered.Players().Len(), stopping: stopping[name]})
+	}
+	// Gate has no order, so without one the choice between equally full servers would be random.
+	slices.SortFunc(servers, func(a, b server) int { return strings.Compare(a.name, b.name) })
+	return resolver{config: configs.connection, servers: servers}
+}
+
+func travelerOf(player proxy.Player) traveler {
+	traveler := traveler{hasPermission: player.HasPermission}
+	if host := player.VirtualHost(); host != nil {
+		traveler.host = lite.ClearVirtualHost(netutil.Host(host))
+	}
+	if current := player.CurrentServer(); current != nil {
+		traveler.from = current.Server().ServerInfo().Name()
+	}
+	return traveler
+}
+
+// kickedServers remembers which servers players were kicked from since they were last on one, so that they aren't sent
+// there again.
+type kickedServers struct {
+	mu       sync.Mutex
+	byPlayer map[uuid.UUID][]string
+}
+
+// record returns all servers that the player was kicked from.
+func (k *kickedServers) record(player uuid.UUID, server string) []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.byPlayer == nil {
+		k.byPlayer = map[uuid.UUID][]string{}
+	}
+	k.byPlayer[player] = append(k.byPlayer[player], server)
+	return k.byPlayer[player]
+}
+
+func (k *kickedServers) clear(player uuid.UUID) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	delete(k.byPlayer, player)
 }

@@ -2,5 +2,6 @@
 /gate.exe
 /dist/
 /release/
+/simplecloud-*/
 __pycache__/
 .DS_Store
