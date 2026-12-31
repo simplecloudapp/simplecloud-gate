@@ -1,0 +1,120 @@
+package proxyessentials
+
+import (
+	"net"
+	"net/netip"
+
+	"github.com/robinbraemer/event"
+	"go.minekube.com/gate/pkg/edition/java/ping"
+	"go.minekube.com/gate/pkg/edition/java/proxy"
+	"go.minekube.com/gate/pkg/util/netutil"
+	"go.minekube.com/gate/pkg/util/uuid"
+)
+
+const (
+	// loginPriority rejects players before other plugins do something with them.
+	loginPriority = 100
+	// switchPriority checks the server that other plugins chose.
+	switchPriority = -100
+)
+
+func (a *application) registerListeners() {
+	event.Subscribe(a.gate.Event(), loginPriority, a.onLogin)
+	event.Subscribe(a.gate.Event(), switchPriority, a.onServerSwitch)
+	event.Subscribe(a.gate.Event(), 0, func(e *proxy.ServerPostConnectEvent) { a.updateTabList(e.Player()) })
+	event.Subscribe(a.gate.Event(), 0, a.onPing)
+}
+
+func (a *application) onLogin(e *proxy.LoginEvent) {
+	if denied := a.checkJoin(e.Player()); denied != "" {
+		e.Deny(a.playerText(denied, unknownServer, e.Player()))
+	}
+}
+
+func (a *application) onServerSwitch(e *proxy.ServerPreConnectEvent) {
+	if !e.Allowed() || e.Server() == nil {
+		return
+	}
+	player, server := e.Player(), e.Server().ServerInfo().Name()
+	denied := a.checkSwitch(player, server)
+	if denied == "" {
+		return
+	}
+	text := a.playerText(denied, server, player)
+	e.Deny()
+	if player.CurrentServer() == nil {
+		player.Disconnect(text)
+		return
+	}
+	// It only fails if the player has just left.
+	_ = player.SendMessage(text)
+}
+
+func (a *application) onPing(e *proxy.PingEvent) {
+	settings, answer := a.settings.Load(), e.Ping()
+	domain := ""
+	if host := e.Connection().VirtualHost(); host != nil {
+		domain = netutil.Host(host)
+	}
+	name := a.layouts.name(domain)
+	layout := settings.layout(name)
+	if entry := a.layouts.motd(name, layout.Motd); entry != nil {
+		answer.Description = a.motdText(entry)
+	}
+	if layout.ServerIcon.Enabled {
+		if icon := settings.icons.get(layout.ServerIcon.File); icon != "" {
+			answer.Favicon = icon
+		}
+	}
+	if layout.Version.Name.Enabled {
+		// Clients only show the name if they have another version. It must be close to theirs, because Gate chooses the
+		// colors of the description by it.
+		answer.Version = ping.Version{Protocol: e.Connection().Protocol() - 1, Name: legacyText(a.text(layout.Version.Name.Text))}
+	}
+	if !isLocal(e.Connection().RemoteAddr()) {
+		a.showPlayers(layout, answer)
+	}
+}
+
+func (a *application) showPlayers(layout *Layout, answer *ping.ServerPing) {
+	if answer.Players == nil {
+		answer.Players = &ping.Players{}
+	}
+	online := a.playerCount.online()
+	answer.Players.Online = online
+	if maxPlayers, ok := layout.Version.Slots.maxPlayers(online, a.playerCount.maxPlayers()); ok {
+		answer.Players.Max = maxPlayers
+	}
+	if !layout.PlayerList.Enabled || len(layout.PlayerList.PlayerList) == 0 {
+		return
+	}
+	answer.Players.Sample = nil
+	for _, line := range layout.PlayerList.PlayerList {
+		answer.Players.Sample = append(answer.Players.Sample, ping.SamplePlayer{
+			Name: legacyText(a.text(line)), ID: uuid.New(),
+		})
+	}
+}
+
+// isLocal reports whether the address belongs to this machine. The controller pings the proxy from there and must get
+// the players of this proxy only.
+func isLocal(address net.Addr) bool {
+	parsed, err := netip.ParseAddr(netutil.Host(address))
+	if err != nil {
+		return false
+	}
+	parsed = parsed.Unmap()
+	if parsed.IsLoopback() {
+		return true
+	}
+	interfaces, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, own := range interfaces {
+		if prefix, err := netip.ParsePrefix(own.String()); err == nil && prefix.Addr().Unmap() == parsed.WithZone("") {
+			return true
+		}
+	}
+	return false
+}
