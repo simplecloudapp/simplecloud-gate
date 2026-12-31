@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"go.minekube.com/gate/pkg/edition/java/proxy"
+	"go.minekube.com/gate/pkg/gate/proto"
 	"go.minekube.com/gate/pkg/util/netutil"
 	"go.minekube.com/gate/pkg/util/uuid"
 )
@@ -94,5 +95,42 @@ func TestIsLocal(t *testing.T) {
 		if network, ok := address.(*net.IPNet); ok && !isLocal(&net.TCPAddr{IP: network.IP, Port: 25565}) {
 			t.Errorf("%s belongs to this machine", network.IP)
 		}
+	}
+}
+
+type fakePing struct {
+	proxy.Inbound
+	from, host net.Addr
+	protocol   proto.Protocol
+}
+
+func (p fakePing) RemoteAddr() net.Addr     { return p.from }
+func (p fakePing) VirtualHost() net.Addr    { return p.host }
+func (p fakePing) Protocol() proto.Protocol { return p.protocol }
+
+func TestIsStatusPing(t *testing.T) {
+	const oldest, newer = 4, 763
+	for name, test := range map[string]struct {
+		from, host string
+		protocol   proto.Protocol
+		want       bool
+	}{
+		"same machine":            {"127.0.0.1:50000", "play.example.com:25565", newer, true},
+		"SimpleCloud, container":  {"203.0.113.1:50000", "203.0.113.9:25565", oldest, true},
+		"SimpleCloud, no address": {"203.0.113.1:50000", "0.0.0.0:25565", oldest, true},
+		"SimpleCloud, IPv6":       {"203.0.113.1:50000", "2001:db8::1:25565", oldest, true},
+		"player":                  {"203.0.113.1:50000", "play.example.com:25565", newer, false},
+		"player, IP":              {"203.0.113.1:50000", "203.0.113.9:25565", newer, false},
+		"player, 1.7.2":           {"203.0.113.1:50000", "play.example.com:25565", oldest, false},
+	} {
+		ping := fakePing{
+			from: netutil.NewAddr(test.from, "tcp"), host: netutil.NewAddr(test.host, "tcp"), protocol: test.protocol,
+		}
+		if got := isStatusPing(ping); got != test.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+	if isStatusPing(fakePing{from: netutil.NewAddr("203.0.113.1:50000", "tcp"), protocol: oldest}) {
+		t.Error("without a host: got true")
 	}
 }

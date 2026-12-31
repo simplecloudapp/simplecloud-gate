@@ -3,10 +3,12 @@ package proxyessentials
 import (
 	"net"
 	"net/netip"
+	"strings"
 
 	"github.com/robinbraemer/event"
 	"go.minekube.com/gate/pkg/edition/java/lite"
 	"go.minekube.com/gate/pkg/edition/java/ping"
+	"go.minekube.com/gate/pkg/edition/java/proto/version"
 	"go.minekube.com/gate/pkg/edition/java/proxy"
 	"go.minekube.com/gate/pkg/util/netutil"
 	"go.minekube.com/gate/pkg/util/uuid"
@@ -72,7 +74,7 @@ func (a *application) onPing(e *proxy.PingEvent) {
 		// colors of the description by it.
 		answer.Version = ping.Version{Protocol: e.Connection().Protocol() - 1, Name: legacyText(a.text(layout.Version.Name.Text))}
 	}
-	if !isLocal(e.Connection().RemoteAddr()) {
+	if !isStatusPing(e.Connection()) {
 		a.showPlayers(layout, answer)
 	}
 }
@@ -97,8 +99,26 @@ func (a *application) showPlayers(layout *Layout, answer *ping.ServerPing) {
 	}
 }
 
-// isLocal reports whether the address belongs to this machine. The controller pings the proxy from there and must get
-// the players of this proxy only.
+// isStatusPing reports whether SimpleCloud could have sent the ping to ask for the players of this proxy. It must not
+// get those of the other proxies too: it would store them as players of this proxy, and the others would count them again.
+//
+// SimpleCloud pings from the same machine. In a container, the ping comes from another address, so it is recognized by
+// the protocol of Minecraft 1.7.2 and an IP as the host.
+func isStatusPing(connection proxy.Inbound) bool {
+	if isLocal(connection.RemoteAddr()) {
+		return true
+	}
+	host := connection.VirtualHost()
+	if host == nil || connection.Protocol() != version.Minecraft_1_7_2.Protocol {
+		return false
+	}
+	// Gate writes the host and the port without brackets around an IPv6 address.
+	address := host.String()
+	_, err := netip.ParseAddr(address[:max(0, strings.LastIndexByte(address, ':'))])
+	return err == nil
+}
+
+// isLocal reports whether the address belongs to this machine.
 func isLocal(address net.Addr) bool {
 	parsed, err := netip.ParseAddr(netutil.Host(address))
 	if err != nil {
